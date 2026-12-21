@@ -1,0 +1,20 @@
+"""environment 模块：代码在哪里跑，怎么跑。
+
+对外只导出 ``__all__`` 里的名字。
+"""
+
+from trackday.environment.contract import (
+    Environment,
+    EnvironmentError,
+    EnvironmentInfo,
+    EnvPath,
+    ExecResult,
+)
+
+__all__ = [
+    "EnvPath",
+    "Environment",
+    "EnvironmentError",
+    "EnvironmentInfo",
+    "ExecResult",
+]
