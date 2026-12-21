@@ -10,6 +10,7 @@ from trackday.environment.contract import (
     EnvPath,
     ExecResult,
 )
+from trackday.environment.local import open_local
 from trackday.environment.python import find_python
 from trackday.environment.shell import find_shell
 
@@ -21,4 +22,5 @@ __all__ = [
     "ExecResult",
     "find_python",
     "find_shell",
+    "open_local",
 ]
