@@ -10,6 +10,7 @@ from trackday.environment.contract import (
     EnvPath,
     ExecResult,
 )
+from trackday.environment.python import find_python
 from trackday.environment.shell import find_shell
 
 __all__ = [
@@ -18,5 +19,6 @@ __all__ = [
     "EnvironmentError",
     "EnvironmentInfo",
     "ExecResult",
+    "find_python",
     "find_shell",
 ]
