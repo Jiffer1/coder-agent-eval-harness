@@ -1,0 +1,22 @@
+version = "1.0"
+top_level_unknown = 123
+
+[metadata]
+difficulty = "easy"
+category = "debugging"
+tags = ["fixture", "synthetic"]
+custom_key = "metadata 里的键原样保留，当作数据"
+
+[agent]
+timeout_sec = 600.0
+
+[verifier]
+timeout_sec = 600.0
+
+[environment]
+cpus = 1
+memory = "2G"
+storage = "5G"
+
+[unknown_table]
+key = "value"

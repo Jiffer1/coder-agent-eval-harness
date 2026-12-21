@@ -1,0 +1,7 @@
+version = "1.0"
+
+[metadata]
+difficulty = "medium"
+
+[[steps]]
+name = "step-1"

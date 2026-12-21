@@ -1,0 +1,18 @@
+name = "quick"
+description = "HumanEvalFix 中按固定种子抽取的 30 道小题，本机直跑"
+
+[source]
+registry = "humanevalfix@1.0"
+
+[select]
+count = 30
+seed = 0
+
+[local]
+runtime = "python"
+python = "3.12"
+deps = ["pytest", "numpy"]
+workspace_from = "environment/workspace"
+workspace_path = "/workspace"
+tests_path = "/tests"
+verifier_logs_path = "/logs/verifier"

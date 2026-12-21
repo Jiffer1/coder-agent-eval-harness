@@ -1,0 +1,7 @@
+schema_version = "1.4"
+
+[metadata]
+difficulty = "hard"
+
+[agent]
+timeout_sec = 120.0

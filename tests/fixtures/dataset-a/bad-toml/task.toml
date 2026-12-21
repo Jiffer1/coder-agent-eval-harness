@@ -1,0 +1,3 @@
+version = "1.0"
+[agent
+ timeout_sec = 10

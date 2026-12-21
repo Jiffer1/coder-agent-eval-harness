@@ -1,0 +1,37 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "trackday"
+version = "0.1.0"
+description = "Put your coding agent on a known track and read the lap times."
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+
+[project.scripts]
+trackday = "trackday.cli:main"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/trackday"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-m 'not network'"
+markers = ["network: 需要联网的真题联调测试"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+# spec/ 和 tasks/ 是文档目录。ruff 会格式化 Markdown 里的 Python 代码块，
+# 不能让它改已批准的 spec。必须带斜杠写成相对根目录的形式：裸名字 "tasks"
+# 会连带排除源码里的 src/trackday/tasks/。
+extend-exclude = ["spec/", "tasks/"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
