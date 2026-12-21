@@ -162,3 +162,29 @@ def test_entry_point_runs_in_a_subprocess():
     )
     assert result.returncode == 0
     assert "quick" in result.stdout
+
+
+def test_closing_the_pipe_early_does_not_crash(tier_file):
+    """`trackday tasks list --json | head` 这类用法：下游提前关掉管道，trackday 不该崩。"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    process = subprocess.Popen(
+        [
+            sys.executable,
+            "-m",
+            "trackday",
+            "tasks",
+            "list",
+            "--tier-file",
+            str(tier_file),
+            "--json",
+        ],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    # 子进程还没来得及写就关掉读端，它第一次 print 时管道已经断了
+    process.stdout.close()
+    process.stdout = None
+    _, stderr = process.communicate(timeout=60)
+    assert process.returncode == 0, stderr.decode("utf-8", "replace")
+    assert b"Traceback" not in stderr

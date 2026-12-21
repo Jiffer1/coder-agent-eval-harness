@@ -1,5 +1,9 @@
 """顶层入口的行为。"""
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 from trackday.cli import main
@@ -19,3 +23,19 @@ def test_version_prints_name_and_version(capsys):
 def test_no_args_prints_usage_and_returns_2(capsys):
     assert main([]) == 2
     assert "usage" in capsys.readouterr().err
+
+
+def test_help_into_a_closed_pipe_does_not_crash():
+    """`trackday --help | head -n 1`：帮助信息是 argparse 自己写的，同样不该在退出时崩。"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    process = subprocess.Popen(
+        [sys.executable, "-m", "trackday", "--help"],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    process.stdout.close()
+    process.stdout = None
+    _, stderr = process.communicate(timeout=60)
+    assert process.returncode == 0, stderr.decode("utf-8", "replace")
+    assert b"Traceback" not in stderr

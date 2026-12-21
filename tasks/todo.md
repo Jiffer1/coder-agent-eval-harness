@@ -9,7 +9,7 @@ Source plan: `tasks/plan.md`
 
 更新于 2026-12-21。
 
-**进度**：Task 1 到 7 完成；检查点 1 通过；检查点 2 的自动化项全部通过，等用户看过子命令的输出。测试 81 个通过、1 个跳过（符号链接那条，本机没有创建符号链接的权限）；ruff 检查与格式检查通过。全部改动未提交。
+**进度**：Task 1 到 12 完成；检查点 1 到 4 通过（用户审阅检查点 4 后同意进入下一个模块）。测试 111 个通过、1 个跳过（符号链接那条，本机没有创建符号链接的权限），另有 7 个联网测试默认不跑、显式指定时全部通过；ruff 检查与格式检查通过。`tasks` 模块的全部改动都已提交到分支 `tasks-module`（提交 `e5c3434` 包含 Task 1 到 7，其后的一个提交包含 Task 8 到 12）；`main` 没有动，没有推送。
 
 **实现中发现、与下文写法不同的地方**：
 
@@ -19,6 +19,11 @@ Source plan: `tasks/plan.md`
 - Task 7：为了支持 `--all`，`resolve_tasks` 多了一个可选参数 `select`；新增内部函数 `find_task`，实现 `show` 的「按数据集取题」。命令行入口把标准输出设成遇到无法编码的字符就转义，`--json` 输出纯 ASCII，避免在中文 Windows 的管道或文件里因编码崩溃。
 - 配置：ruff 0.17 会格式化 Markdown 里的 Python 代码块，所以把 `spec/` 和 `tasks/` 两个文档目录排除在外（写成相对根目录的形式，否则会连带排除源码里的 `src/trackday/tasks/`）。
 - 新增夹具：`tests/fixtures/dataset-b`（合法）、`dataset-c`（含一道多步题目）、`single/no-timeouts`；`dataset-a` 里补了 5 个不支持的变体和 `empty-dir`。
+- Task 8：registry 查找结果的数据类命名为 `DatasetEntry`；`cache_root` 挪到新模块 `cache.py`，否则 registry、git 下载和 `source.py` 之间会循环导入。只认 `file://` 地址和带主机的网址。
+- Task 9：git 下载放在新模块 `git_checkout.py`，没有塞进 `source.py`，让这块风险最高的代码保持独立。`materialize` 区分「目录」和「单文件」两种模式。
+- Task 10：新增内部函数 `read_metadata`（只读 `task.toml` 的 metadata，供先筛选后下载）；registry 里的题名与实际目录名不一致时报错，不悄悄放过。
+- 真实数据：首次联网运行 `trackday tasks list --tier quick` 用时 16 秒，缓存占 26.6 MB（registry 13.7 MB，git 检出 12.9 MB）。
+- Task 12：逐条执行 README 的命令时发现一个真实的 bug。`trackday tasks list --tier quick --json | head` 会崩：下游提前关掉管道，程序退出时刷新标准输出失败，以 120 退出。修复方式是新模块 `output.py`：子命令的标准输出一律经 `write_output` 写出，顶层的 `main` 在 `finally` 里再刷一次（覆盖 argparse 自己写的 `--help` 和 `--version`）。只把「写标准输出」这一个动作里的管道错误当成下游关闭，其余读写错误照常抛出。被下游截断时退出码是 0。Windows 上这种情况报的是 `EINVAL` 而不是 `EPIPE`，只捕获 `BrokenPipeError` 修不好。
 
 ## 约定
 
@@ -468,17 +473,17 @@ python -m ruff check . && python -m ruff format --check .
 
 | # | 成功标准 | 结果 | 证据 |
 |---|---|---|---|
-| 1 | `validate` 的退出码与错误信息 | 待填 | |
-| 2 | 多步题目被标记，带档位校验退出码为 1 | 待填 | |
-| 3 | 未知字段被忽略；`2G` 记 2048；两种版本写法都接受 | 待填 | |
-| 4 | `list --tier quick` 恰好 30 题、题名升序、结果稳定 | 待填 | |
-| 5 | 首次运行只下载 30 个目录；第二次运行不联网 | 待填 | |
-| 6 | 强制 `autocrlf=true` 时脚本仍是 LF | 待填 | |
-| 7 | `show humanevalfix/python-0 --tier quick` 的输出 | 待填 | |
-| 8 | `count` 超限时的报错 | 待填 | |
-| 9 | `--json` 可解析且含五个字段 | 待填 | |
-| 10 | 联网联调通过 | 待填 | |
-| 11 | 不联网时 pytest 全绿，ruff 无报错 | 待填 | |
+| 1 | `validate` 的退出码与错误信息 | 通过 | 合法题目退出 0 并打印 ok；缺 `tests/test.sh` 退出 1 并指出该文件；TOML 损坏退出 1 并指出文件与「at line 2, column 7」。见 Task 7 的 15 项手动验证 |
+| 2 | 多步题目被标记，带档位校验退出码为 1 | 通过 | `multi-step` 解析后 `unsupported` 恰好一项；带档位校验退出 1（手动验证第 8 项） |
+| 3 | 未知字段被忽略；`2G` 记 2048；两种版本写法都接受 | 通过 | 测试 `test_valid_task_with_legacy_fields` 和 `test_schema_version_spelling_is_accepted_and_missing_solution_is_none` |
+| 4 | `list --tier quick` 恰好 30 题、题名升序、结果稳定 | 通过 | 真实缓存和 pytest 的临时缓存两个位置都输出基准值里的 30 题；断网重跑，输出与第一次逐字节相同 |
+| 5 | 首次运行只下载 30 个目录；第二次运行不联网 | 通过 | 缓存里恰好 30 个题目目录；把代理指向失效地址切断网络后，第二次运行退出 0、不到 1 秒；单测另证明不再 `fetch` |
+| 6 | 强制 `autocrlf=true` 时脚本仍是 LF | 通过 | 开发机的系统级配置本来就是 `autocrlf=true`，真实缓存里 30 道题的脚本都没有 CR 字节；单测另用环境变量强制 `autocrlf=true` 验证 |
+| 7 | `show humanevalfix/python-0 --tier quick` 的输出 | 通过 | 退出 0，打印题目说明全文、两个 600 秒的超时、`solve.sh` 的路径和本机运行信息；缓存随之变成 31 个目录 |
+| 8 | `count` 超限时的报错 | 通过 | `count = 200` 的档位报「要抽 200 道题，但只有 164 道」，退出 1 |
+| 9 | `--json` 可解析且含五个字段 | 通过 | 测试 `test_cli_list_json_matches_the_golden_tasks` 和 `test_list_json_is_parseable_and_has_required_keys`；输出是纯 ASCII |
+| 10 | 联网联调通过 | 通过 | `python -m pytest -q -m network` 7 个测试通过，约 13 秒 |
+| 11 | 不联网时 pytest 全绿，ruff 无报错 | 通过 | 111 通过、1 跳过（本机没有符号链接权限）、7 个联网测试默认被排除；ruff 的检查与格式检查通过。在一个新建的 venv 里按 README 重跑，结果相同 |
 
 ### Task 12: README
 

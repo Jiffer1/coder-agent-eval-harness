@@ -6,8 +6,10 @@
 
 import argparse
 import json
+from collections.abc import Iterable
 from pathlib import Path
 
+from trackday.output import write_output
 from trackday.tasks import Tier, TierError, load_tier, resolve_tasks, validate_task_dir
 from trackday.tasks.source import find_task
 from trackday.tasks.tier import BUILTIN_TIERS
@@ -61,13 +63,16 @@ def _required_tier(args: argparse.Namespace) -> Tier:
     return tier
 
 
+def _text(lines: Iterable[str]) -> str:
+    return "".join(f"{line}\n" for line in lines)
+
+
 def _seconds(value: float | None) -> str:
     return "未设置" if value is None else f"{value:g} 秒"
 
 
 def _tiers(args: argparse.Namespace) -> int:
-    for name in BUILTIN_TIERS:
-        print(f"{name}  {load_tier(name).description}")
+    write_output(_text(f"{name}  {load_tier(name).description}" for name in BUILTIN_TIERS))
     return 0
 
 
@@ -76,13 +81,15 @@ def _list(args: argparse.Namespace) -> int:
     tasks = resolve_tasks(tier, select=not args.all)
     if args.json:
         # 纯 ASCII 的 JSON，在中文 Windows 的 GBK 控制台或管道里都不会出编码问题
-        print(json.dumps([task.to_dict() for task in tasks], indent=2))
+        write_output(json.dumps([task.to_dict() for task in tasks], indent=2) + "\n")
         return 0
+    lines = []
     for task in tasks:
         line = task.id
         if task.unsupported:
             line += "  [本机不支持] " + "；".join(task.unsupported)
-        print(line)
+        lines.append(line)
+    write_output(_text(lines))
     return 0
 
 
@@ -90,21 +97,24 @@ def _show(args: argparse.Namespace) -> int:
     tier = _required_tier(args)
     task = find_task(tier, args.task_id)
     profile = tier.local
-    print(f"id: {task.id}")
-    print(f"路径: {task.path}")
-    print(f"agent 超时: {_seconds(task.agent_timeout_sec)}")
-    print(f"判定超时: {_seconds(task.verifier_timeout_sec)}")
-    print(f"测试目录: {task.tests_dir}")
-    print(f"标准答案: {task.solution_script if task.solution_script is not None else '无'}")
     deps = "、".join(profile.deps) if profile.deps else "无"
-    print(f"本机运行信息: {profile.runtime} {profile.python}，依赖 {deps}")
-    print(f"  初始工作目录: {profile.workspace_from}（环境内 {profile.workspace_path}）")
-    print(f"  环境内路径: 测试 {profile.tests_path}，判定日志 {profile.verifier_logs_path}")
+    solution = task.solution_script if task.solution_script is not None else "无"
+    lines = [
+        f"id: {task.id}",
+        f"路径: {task.path}",
+        f"agent 超时: {_seconds(task.agent_timeout_sec)}",
+        f"判定超时: {_seconds(task.verifier_timeout_sec)}",
+        f"测试目录: {task.tests_dir}",
+        f"标准答案: {solution}",
+        f"本机运行信息: {profile.runtime} {profile.python}，依赖 {deps}",
+        f"  初始工作目录: {profile.workspace_from}（环境内 {profile.workspace_path}）",
+        f"  环境内路径: 测试 {profile.tests_path}，判定日志 {profile.verifier_logs_path}",
+    ]
     if task.unsupported:
-        print("本机不支持: " + "；".join(task.unsupported))
-    print()
-    print("---- 题目说明 ----")
-    print(task.instruction)
+        lines.append("本机不支持: " + "；".join(task.unsupported))
+    lines += ["", "---- 题目说明 ----"]
+    instruction = task.instruction if task.instruction.endswith("\n") else f"{task.instruction}\n"
+    write_output(_text(lines) + instruction)
     return 0
 
 
@@ -112,8 +122,7 @@ def _validate(args: argparse.Namespace) -> int:
     tier = _tier_from(args)
     problems = validate_task_dir(args.path, profile=tier.local if tier is not None else None)
     if not problems:
-        print(f"{args.path}: ok")
+        write_output(f"{args.path}: ok\n")
         return 0
-    for problem in problems:
-        print(f"{problem.severity} {problem.path}: {problem.message}")
+    write_output(_text(f"{p.severity} {p.path}: {p.message}" for p in problems))
     return 1 if any(problem.severity == "error" for problem in problems) else 0

@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 from importlib import metadata
 
+from trackday.output import flush_output
 from trackday.tasks.cli import register as register_tasks
 from trackday.tasks.model import TrackdayError
 
@@ -40,14 +41,19 @@ def main(argv: Sequence[str] | None = None) -> int:
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="backslashreplace")
 
-    parser = build_parser()
-    args = parser.parse_args(argv)
-    if args.func is None:
-        # 只敲了 `trackday`：打印用法并按「用法错误」退出，而不是静默返回 0。
-        parser.print_usage(sys.stderr)
-        return 2
     try:
-        return args.func(args)
-    except TrackdayError as exc:
-        print(f"错误: {exc}", file=sys.stderr)
-        return 1
+        parser = build_parser()
+        args = parser.parse_args(argv)
+        if args.func is None:
+            # 只敲了 `trackday`：打印用法并按「用法错误」退出，而不是静默返回 0。
+            parser.print_usage(sys.stderr)
+            return 2
+        try:
+            return args.func(args)
+        except TrackdayError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 1
+    finally:
+        # --help 和 --version 是 argparse 自己写的标准输出。在这里统一刷出，
+        # 免得留到解释器退出时才撞上已经关闭的管道（`trackday --help | head`）。
+        flush_output()

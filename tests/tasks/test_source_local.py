@@ -10,14 +10,13 @@ from trackday.tasks import (
     LocalDataset,
     LocalProfile,
     LocalSource,
-    RegistryDataset,
     Selection,
     SourceError,
     Tier,
     TierError,
     resolve_tasks,
 )
-from trackday.tasks.source import cache_root
+from trackday.tasks.cache import cache_root
 
 DATASET_B = Path(__file__).resolve().parents[1] / "fixtures" / "dataset-b"
 
@@ -83,12 +82,6 @@ def test_broken_task_in_a_dataset_is_an_error(tmp_path, profile):
 def test_count_above_available_is_an_error(profile):
     with pytest.raises(TierError, match="只有 5 道"):
         resolve_tasks(make_tier(DATASET_B, profile, count=6))
-
-
-def test_registry_tier_is_not_implemented_yet(profile):
-    tier = Tier("t", "", RegistryDataset("ds", "1.0"), Selection(1, 0, {}), profile)
-    with pytest.raises(SourceError):
-        resolve_tasks(tier)
 
 
 def test_cache_root_precedence(tmp_path, monkeypatch):

@@ -54,6 +54,22 @@ def _read_config(task_dir: Path) -> tuple[dict[str, object], Path]:
     return config, config_path
 
 
+def read_metadata(task_dir: Path) -> dict[str, object]:
+    """只读 task.toml 里的 metadata，不要求目录完整。用于先筛选、后下载。
+
+    Raises:
+        TaskFormatError: 没有 task.toml，或它无法解析。
+    """
+    config, _ = _read_config(Path(task_dir))
+    return _metadata_of(config)
+
+
+def _metadata_of(config: dict[str, object]) -> dict[str, object]:
+    """metadata 是自由字典，里面的键原样保留；它不是表时当作空。"""
+    metadata = config.get("metadata", {})
+    return dict(metadata) if isinstance(metadata, dict) else {}
+
+
 def _table(config: dict[str, object], key: str, *, config_path: Path) -> dict[str, object]:
     value = config.get(key, {})
     if not isinstance(value, dict):
@@ -148,9 +164,7 @@ def parse_task(
             "缺少必需文件", path=task_dir / TEST_SCRIPT_NAME, field=TEST_SCRIPT_NAME
         )
 
-    metadata = config.get("metadata", {})
-    if not isinstance(metadata, dict):
-        metadata = {}
+    metadata = _metadata_of(config)
     agent = _table(config, "agent", config_path=config_path)
     verifier = _table(config, "verifier", config_path=config_path)
     environment = _table(config, "environment", config_path=config_path)
