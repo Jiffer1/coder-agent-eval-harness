@@ -215,7 +215,7 @@ def _resolve(argv: Sequence[str], env: Mapping[str, str]) -> list[str]:
         raise EnvironmentError("命令不能为空")
     found = shutil.which(str(argv[0]), path=env.get("PATH") or os.defpath)
     if found is None:
-        raise EnvironmentError(f"找不到命令：{argv[0]}", field=str(argv[0]))
+        raise EnvironmentError("找不到命令", field=str(argv[0]))
     return [found, *(str(arg) for arg in argv[1:])]
 
 

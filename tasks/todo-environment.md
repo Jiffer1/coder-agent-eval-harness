@@ -3,13 +3,13 @@
 Source spec: `spec/SPEC-environment.md`
 Source plan: `tasks/plan-environment.md`
 
-状态：已批准（2026-12-21）。实现中。
+状态：已批准（2026-12-21）。10 个任务已全部实现，检查点 4 等待审阅。
 
 ## 进度与实现记录
 
 更新于 2026-12-21。
 
-**进度**：Task 1 到 9 完成；检查点 1、2、3 通过。测试 223 个通过、5 个跳过（4 个是符号链接相关的测试，本机没有创建符号链接的权限；1 个只在 POSIX 上有意义），另有 11 个联网测试默认不跑、显式指定时全部通过；ruff 的检查与格式检查通过。不联网的测试整个跑一遍约 37 秒，其中三次真实建 venv 约 20 秒。
+**进度**：Task 1 到 10 完成；检查点 1、2、3 通过，检查点 4 等待审阅。spec 的 10 条成功标准全部通过，证据见文末的核对记录。测试 223 个通过、5 个跳过（4 个是符号链接相关的测试，本机没有创建符号链接的权限；1 个只在 POSIX 上有意义），另有 11 个联网测试默认不跑、显式指定时全部通过；ruff 的检查与格式检查通过。不联网的测试整个跑一遍约 37 秒，其中三次真实建 venv 约 20 秒。
 
 **实现中发现、与下文写法不同的地方**：
 
@@ -21,6 +21,8 @@ Source plan: `tasks/plan-environment.md`
 - Task 5、Task 8：装了 `tinydemo` 的 venv 整个会话只建一次（夹具 `demo_venv`），「装依赖」的测试和运行脚本的环境测试共用它，省掉一次建 venv 的时间。
 - Task 9：真题联调抓到 Task 5 的一个 bug，单独提交 `c5e3d17` 修复。venv 是先在临时目录里建好、再改名到正式位置的，而 pip 生成的启动器（`pytest.exe`、`pip.exe` 这些）把安装时 `python.exe` 的绝对路径写死在文件里。改名之后 `pytest` 一运行就退出，什么都不打印，所以套用标准答案之后 reward 仍然是 0。现在改名之后会把可执行目录下各文件里的旧路径换成新路径。离线测试之前没抓到，是因为只检查了 `pytest.exe` 存不存在；已经补上两个真的运行启动器的测试。教训：对生成出来的可执行文件，测试必须真的运行它。
 - Task 9：三道真题用 trackday 自己的代码跑，一次判定 0.46 到 0.73 秒，套用标准答案 0.06 到 0.08 秒；第一次建 venv（含装 pytest 和 numpy）23.7 秒。
+- Task 10：清单里写的是 README 不改，但 README 原来写着「目前完成的是 `tasks` 模块」，已经不准了，所以把这一句改成「完成了 `tasks` 和 `environment` 两个模块」。其余没有动。
+- 给 spec 的建议（没有改，等你确认）：「venv」一节的建立过程里补一句「改名之后，把可执行目录下各文件里写死的临时路径换成正式路径」，也就是上面 `c5e3d17` 修复的那一步。
 
 ## 约定
 
@@ -427,16 +429,16 @@ python -m ruff check . && python -m ruff format --check .
 
 | # | 成功标准 | 结果 | 证据 |
 |---|---|---|---|
-| 1 | 上传时改写路径：该改的改了，不该改的和二进制文件原样 | | |
-| 2 | CRLF 的 `.sh` 上传后是 LF，并且能 `run_script` 跑通 | | |
-| 3 | `exec` 里的 `python`、`pytest` 都解析到 venv；同一档位只建一次 venv | | |
-| 4 | 超时之后 10 秒内返回，整棵进程树都不再存活 | | |
-| 5 | 找不到命令、`cwd` 不存在、`env_path` 逃出环境、试验目录含空格：都是 `EnvironmentError` 并指出位置 | | |
-| 6 | `find_shell` 不选 `System32` 下的 `bash.exe`；开发机上返回 Git for Windows 的 | | |
-| 7 | 没有可用版本时报错并列出解释器；开发机上 `find_python("3.12")` 返回正在运行 trackday 的那一个 | | |
-| 8 | 真题 python-107：先 0 后 1 | | |
-| 9 | 缓存之后一次判定不超过 5 秒；第一次建 venv 不超过 90 秒 | | |
-| 10 | 不联网时 pytest 全绿，ruff 无报错 | | |
+| 1 | 上传时改写路径：该改的改了，不该改的和二进制文件原样 | 通过 | 测试 `test_only_whole_path_tokens_are_replaced`（8 处里该替换的 4 处替换了，其余 4 处原样）和 `test_copy_tree_rewrites_only_utf8_text_files`（带 `NUL` 的、超过大小上限的、GBK 编码的三个文件逐字节相同） |
+| 2 | CRLF 的 `.sh` 上传后是 LF，并且能 `run_script` 跑通 | 通过 | 测试 `test_a_crlf_shell_script_runs_after_upload`。另外把仓库新克隆了一份，夹具 `test.sh` 里有 17 个 CR，测试照样全部通过 |
+| 3 | `exec` 里的 `python`、`pytest` 都解析到 venv；同一档位只建一次 venv | 通过 | 测试 `test_exec_runs_python_from_the_venv`、`test_pytest_on_the_path_is_the_one_in_the_venv_and_it_runs`（真的运行了 `pytest`）、`test_the_same_profile_and_interpreter_reuse_the_venv` |
+| 4 | 超时之后 10 秒内返回，整棵进程树都不再存活 | 通过 | 测试 `test_timeout_kills_the_whole_tree`：1.1 秒返回，之后系统里 `sleep` 的数量回到运行之前 |
+| 5 | 找不到命令、`cwd` 不存在、`env_path` 逃出环境、试验目录含空格：都是 `EnvironmentError` 并指出位置 | 通过 | 实际运行的提示信息：「试验目录只能含字母、数字和 / \ : _ - . +，不能有空白字符或特殊字符（' '）。请换一个位置（…\with space）」；「找不到命令（no-such-command-xyz）」；「环境里没有这个工作目录（/nowhere）」；「环境内路径不能用 .. 逃出环境（/workspace/../../x）」 |
+| 6 | `find_shell` 不选 `System32` 下的 `bash.exe`；开发机上返回 Git for Windows 的 | 通过 | 测试 `test_wsl_launchers_on_path_are_skipped`。开发机上 `find_shell()` 返回 `D:\Git\bin\bash.exe` |
+| 7 | 没有可用版本时报错并列出解释器；开发机上 `find_python("3.12")` 返回正在运行 trackday 的那一个 | 通过 | 测试 `test_no_usable_interpreter_is_an_error_that_lists_what_was_found`。开发机上 `find_python("3.12")` 返回 `D:\Python\python.exe`；要求 4.0 时列出 `D:\Python\python.exe（3.13.7）` 和 `D:\Anaconda3\python.exe（3.12.7）` |
+| 8 | 真题 python-107：先 0 后 1 | 通过 | `test_network_real_task.py`：python-107、python-0、python-163 三道都是先 0 后 1。它第一次运行时抓到了「venv 改名后 pip 的启动器失效」的 bug（提交 `c5e3d17`） |
+| 9 | 缓存之后一次判定不超过 5 秒；第一次建 venv 不超过 90 秒 | 通过 | 缓存之后一次 `test.sh` 用 0.46 到 0.73 秒；第一次建 venv（含装 pytest 和 numpy）23.7 秒 |
+| 10 | 不联网时 pytest 全绿，ruff 无报错 | 通过 | 223 个通过、5 个跳过，11 个联网测试默认被排除；ruff 的检查与格式检查通过。把仓库新克隆到一个全新的 venv 里再跑一遍，结果相同 |
 
 ### 检查点 4：完成
 
