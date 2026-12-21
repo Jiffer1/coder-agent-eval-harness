@@ -1,7 +1,10 @@
-"""基础解释器的选择：规则用假数据测，最后在本机上真跑一次。"""
+"""基础解释器的选择，以及 venv 缓存。规则用假数据测；建 venv 在本机上真跑。"""
 
+import json
 import os
+import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -159,3 +162,124 @@ def test_probe_of_something_that_is_not_python_is_none(tmp_path):
 def test_find_python_uses_the_running_interpreter_when_its_version_is_high_enough():
     base = Path(getattr(sys, "_base_executable", sys.executable))
     assert find_python(f"3.{sys.version_info[1]}") == base
+
+
+# ---- venv 缓存 ----
+
+INFO = py._Interpreter(Path("D:/Python/python.exe"), (3, 13, 7))
+
+
+def test_a_bare_venv_is_built_once_and_reasonably_fast(bare_venv):
+    venv = bare_venv.venv
+    assert (venv.path / "ready.json").is_file()
+    assert venv.packages == {}
+    assert venv.bin_dir.is_dir()
+    assert venv.path.parent == bare_venv.cache / "venv"
+    assert venv.path.name.startswith("py3.")
+    assert bare_venv.elapsed < 20
+    assert len(bare_venv.calls) == 1
+
+
+def test_the_same_profile_and_interpreter_reuse_the_venv(bare_venv, make_profile):
+    def unexpected(target, deps):
+        raise AssertionError("不应该重新建 venv")
+
+    again = py.ensure_venv(
+        make_profile(), bare_venv.interpreter, cache_dir=bare_venv.cache, build=unexpected
+    )
+
+    assert again == bare_venv.venv
+    assert len(bare_venv.calls) == 1
+
+
+def test_the_cache_key_depends_on_interpreter_and_deps(make_profile):
+    base = py._cache_key(make_profile(), INFO)
+    assert base == py._cache_key(make_profile(), INFO)
+    assert base != py._cache_key(make_profile(), py._Interpreter(INFO.path, (3, 14, 0)))
+    assert base != py._cache_key(
+        make_profile(), py._Interpreter(Path("C:/other/python.exe"), (3, 13, 7))
+    )
+    assert base != py._cache_key(make_profile(deps=("pytest",)), INFO)
+    assert base != py._cache_key(make_profile(python="3.13"), INFO)
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="路径不分大小写是 Windows 的规则")
+def test_the_cache_key_ignores_case_in_the_interpreter_path(make_profile):
+    lower = py._Interpreter(Path("d:/python/python.exe"), (3, 13, 7))
+    assert py._cache_key(make_profile(), INFO) == py._cache_key(make_profile(), lower)
+
+
+def test_dependencies_are_installed_and_recorded(
+    tmp_path, offline_pip, make_profile, base_interpreter
+):
+    venv = py.ensure_venv(make_profile(deps=("tinydemo",)), base_interpreter, cache_dir=tmp_path)
+
+    assert venv.packages == {"tinydemo": "1.0"}
+    pytest_exe = venv.bin_dir / ("pytest.exe" if sys.platform == "win32" else "pytest")
+    assert pytest_exe.is_file()
+    assert venv.path.name.startswith("py3.")
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="python3.exe 是 Windows 上才需要补的")
+def test_python3_alias_points_at_the_venv(bare_venv):
+    alias = bare_venv.venv.bin_dir / "python3.exe"
+    result = subprocess.run(
+        [str(alias), "-I", "-c", "import sys; print(sys.prefix)"],
+        capture_output=True,
+        stdin=subprocess.DEVNULL,
+        timeout=30,
+    )
+    assert result.returncode == 0
+    assert os.path.normcase(result.stdout.decode().strip()) == os.path.normcase(
+        str(bare_venv.venv.path)
+    )
+
+
+def test_a_dependency_that_cannot_be_installed_is_an_error_that_leaves_nothing_behind(
+    tmp_path, offline_pip, make_profile, base_interpreter
+):
+    profile = make_profile(deps=("no-such-package-xyz",))
+    with pytest.raises(EnvironmentError) as excinfo:
+        py.ensure_venv(profile, base_interpreter, cache_dir=tmp_path)
+
+    assert "no-such-package-xyz" in str(excinfo.value)
+    venvs = tmp_path / "venv"
+    assert not list(venvs.rglob("ready.json"))
+    assert not list(venvs.rglob("*.tmp-*"))
+
+
+def test_losing_the_race_to_build_returns_the_winners_venv(bare_venv, make_profile):
+    def losing_build(target: Path, deps):
+        # 模拟另一个进程抢先建好了
+        final = target.with_name(target.name.split(".tmp-")[0])
+        final.mkdir(parents=True)
+        (final / "ready.json").write_text(
+            json.dumps(
+                {
+                    "interpreter": str(bare_venv.interpreter),
+                    "version": [3, 13, 7],
+                    "python": "3",
+                    "deps": [],
+                    "packages": {"winner": "1"},
+                }
+            ),
+            encoding="utf-8",
+        )
+
+    profile = make_profile(python="3")  # 一个还没有 venv 的档位
+
+    venv = py.ensure_venv(
+        profile, bare_venv.interpreter, cache_dir=bare_venv.cache, build=losing_build
+    )
+
+    assert venv.packages == {"winner": "1"}
+    assert not list((bare_venv.cache / "venv").glob("*.tmp-*"))
+
+
+@pytest.mark.network
+def test_real_dependencies_install_within_the_budget(tmp_path, make_profile, base_interpreter):
+    started = time.perf_counter()
+    profile = make_profile(deps=("pytest", "numpy"))
+    venv = py.ensure_venv(profile, base_interpreter, cache_dir=tmp_path)
+    assert set(venv.packages) >= {"pytest", "numpy"}
+    assert time.perf_counter() - started < 90
