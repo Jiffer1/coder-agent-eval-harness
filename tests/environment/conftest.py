@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import shutil
 import subprocess
 import sys
 import time
@@ -105,6 +106,32 @@ def demo_venv(tmp_path_factory, fake_wheel_dir):
         patch.setenv("PIP_FIND_LINKS", str(fake_wheel_dir))
         venv = py.ensure_venv(profile, interpreter, cache_dir=cache)
     return SimpleNamespace(venv=venv, cache=cache, profile=profile)
+
+
+@pytest.fixture(scope="session")
+def real_venv(tmp_path_factory):
+    """联网装了真实的 pytest 和 numpy 的 venv，整个会话只建一次。只有标了 network 的测试用它。"""
+    cache = tmp_path_factory.mktemp("venv-cache-real")
+    profile = _make_profile(deps=("pytest", "numpy"))
+    interpreter = running_base_interpreter()
+    started = time.perf_counter()
+    venv = py.ensure_venv(profile, interpreter, cache_dir=cache)
+    return SimpleNamespace(
+        venv=venv, cache=cache, profile=profile, elapsed=time.perf_counter() - started
+    )
+
+
+@pytest.fixture
+def reward_of():
+    """取回环境里的 /logs/verifier，读出 reward.txt 的内容（去掉首尾空白）。"""
+
+    def read(environment, tmp_path: Path) -> str:
+        logs = tmp_path / "verifier-logs"
+        shutil.rmtree(logs, ignore_errors=True)
+        environment.download_dir("/logs/verifier", logs)
+        return (logs / "reward.txt").read_text(encoding="utf-8").strip()
+
+    return read
 
 
 @pytest.fixture

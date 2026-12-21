@@ -251,6 +251,8 @@ def ensure_venv(
                 # 目标已经存在：别人抢先建好了。没有 ready.json 的话说明对方还没建完，照常报错
                 if not (final / _READY_FILE).is_file():
                     raise
+            else:
+                _fix_recorded_paths(final, str(temp), str(final))
     except Exception:
         shutil.rmtree(temp, ignore_errors=True)
         raise
@@ -270,6 +272,22 @@ def _bin_dir(venv: Path) -> Path:
 
 def _venv_python(venv: Path) -> Path:
     return _bin_dir(venv) / ("python.exe" if sys.platform == "win32" else "python")
+
+
+def _fix_recorded_paths(venv: Path, old: str, new: str) -> None:
+    """venv 是先在临时目录里建好、再改名到现在的位置的，这里把文件里记下的旧路径换掉。
+
+    pip 生成的启动器（``pytest.exe`` 这些）和 activate 脚本，会把安装时 ``python.exe`` 的
+    绝对路径写死在文件里。不改的话，改名之后它们指向的是一个已经不存在的位置，
+    一运行就失败，而且什么都不打印。
+    """
+    old_bytes, new_bytes = old.encode("utf-8"), new.encode("utf-8")
+    for path in _bin_dir(venv).iterdir():
+        if path.is_symlink() or not path.is_file():
+            continue
+        data = path.read_bytes()
+        if old_bytes in data:
+            path.write_bytes(data.replace(old_bytes, new_bytes))
 
 
 def _load_venv(path: Path) -> Venv:

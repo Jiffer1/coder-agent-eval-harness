@@ -1,7 +1,6 @@
 """本机模式的 environment：建立、启动、停止、上传、下载、文本改写，以及运行命令和脚本。"""
 
 import os
-import shutil
 import sys
 from dataclasses import replace
 from pathlib import Path
@@ -196,13 +195,6 @@ def normalized(text: str) -> str:
     return os.path.normcase(os.path.normpath(text.strip()))
 
 
-def reward_of(environment, tmp_path: Path) -> str:
-    logs = tmp_path / "verifier-logs"
-    shutil.rmtree(logs, ignore_errors=True)
-    environment.download_dir("/logs/verifier", logs)
-    return (logs / "reward.txt").read_text(encoding="utf-8").strip()
-
-
 def test_local_environment_satisfies_the_contract(demo_env):
     assert isinstance(demo_env, Environment)
 
@@ -226,14 +218,15 @@ def test_python3_also_lands_in_the_venv(demo_env, demo_venv):
     assert normalized(result.stdout) == normalized(str(demo_venv.venv.path))
 
 
-def test_pytest_on_the_path_is_the_one_in_the_venv(demo_env, demo_venv, tmp_path):
-    upload_scripts(demo_env, tmp_path, **{"which.sh": b"command -v pytest\n"})
+def test_pytest_on_the_path_is_the_one_in_the_venv_and_it_runs(demo_env, demo_venv, tmp_path):
+    upload_scripts(demo_env, tmp_path, **{"which.sh": b"command -v pytest\npytest\necho rc=$?\n"})
 
     result = demo_env.run_script("/tests/which.sh", timeout=60)
 
     assert result.returncode == 0, result.stderr
     assert demo_venv.venv.path.name in result.stdout
-    assert "pytest" in result.stdout
+    assert "fake pytest" in result.stdout
+    assert "rc=0" in result.stdout
 
 
 def test_run_script_runs_in_the_workspace(demo_env, tmp_path):
@@ -295,7 +288,7 @@ def test_a_timed_out_command_reports_it(demo_env):
     assert result.returncode is None
 
 
-def test_a_synthetic_task_runs_end_to_end(demo_env, tmp_path):
+def test_a_synthetic_task_runs_end_to_end(demo_env, tmp_path, reward_of):
     demo_env.upload_dir(SYNTHETIC_TASK / "environment" / "workspace", "/workspace")
     demo_env.upload_dir(SYNTHETIC_TASK / "tests", "/tests")
 

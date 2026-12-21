@@ -4,7 +4,6 @@ import json
 import os
 import subprocess
 import sys
-import time
 from pathlib import Path
 
 import pytest
@@ -220,6 +219,19 @@ def test_dependencies_are_installed_and_recorded(demo_venv):
     assert venv.path.parent == demo_venv.cache / "venv"
 
 
+def test_the_console_script_launcher_actually_runs(demo_venv):
+    # venv 是先在临时目录里建好、再改名到正式位置的。pip 的启动器把安装时 python.exe 的
+    # 绝对路径写死在文件里，改名之后那个路径就不存在了。只看文件在不在发现不了，要真的运行。
+    launcher = demo_venv.venv.bin_dir / ("pytest.exe" if sys.platform == "win32" else "pytest")
+
+    result = subprocess.run(
+        [str(launcher)], capture_output=True, stdin=subprocess.DEVNULL, timeout=30
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert b"fake pytest" in result.stdout
+
+
 @pytest.mark.skipif(sys.platform != "win32", reason="python3.exe 是 Windows 上才需要补的")
 def test_python3_alias_points_at_the_venv(bare_venv):
     alias = bare_venv.venv.bin_dir / "python3.exe"
@@ -277,9 +289,7 @@ def test_losing_the_race_to_build_returns_the_winners_venv(bare_venv, make_profi
 
 
 @pytest.mark.network
-def test_real_dependencies_install_within_the_budget(tmp_path, make_profile, base_interpreter):
-    started = time.perf_counter()
-    profile = make_profile(deps=("pytest", "numpy"))
-    venv = py.ensure_venv(profile, base_interpreter, cache_dir=tmp_path)
-    assert set(venv.packages) >= {"pytest", "numpy"}
-    assert time.perf_counter() - started < 90
+def test_real_dependencies_install_within_the_budget(real_venv):
+    # 这个 venv 是联网装了真实的 pytest 和 numpy 的，整个会话只建一次
+    assert set(real_venv.venv.packages) >= {"pytest", "numpy"}
+    assert real_venv.elapsed < 90
