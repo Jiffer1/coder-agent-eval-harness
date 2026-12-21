@@ -2,6 +2,7 @@
 
 import base64
 import hashlib
+import subprocess
 import sys
 import time
 import zipfile
@@ -10,6 +11,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from trackday.environment import EnvironmentError, find_shell
 from trackday.environment import python as py
 from trackday.tasks import LocalProfile
 
@@ -111,3 +113,42 @@ def bare_venv(tmp_path_factory):
         calls=calls,
         elapsed=time.perf_counter() - started,
     )
+
+
+@pytest.fixture(scope="session")
+def shell() -> Path:
+    """本机可用的 bash。找不到时，依赖它的测试跳过。"""
+    try:
+        return find_shell()
+    except EnvironmentError as exc:
+        pytest.skip(f"本机找不到可用的 bash：{exc}")
+
+
+def _sleep_count() -> int:
+    """系统里叫 sleep 的进程有几个。
+
+    只能按名字查：Git Bash 报告的 pid 和 Windows 的不是一回事。
+    """
+    if sys.platform == "win32":
+        # tasklist 输出的是系统的 OEM 编码
+        raw = subprocess.run(
+            ["tasklist", "/FI", "IMAGENAME eq sleep.exe", "/FO", "CSV", "/NH"],
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+            timeout=30,
+        ).stdout
+        lines = raw.decode("oem", "replace").splitlines()
+        return sum(1 for line in lines if line.startswith('"sleep.exe"'))
+    output = subprocess.run(["pgrep", "-x", "sleep"], capture_output=True, timeout=30).stdout
+    return len([line for line in output.decode().splitlines() if line.strip()])
+
+
+@pytest.fixture
+def sleep_count():
+    return _sleep_count
+
+
+@pytest.fixture(scope="session")
+def sleep_baseline() -> int:
+    """整个会话开始时系统里 sleep 的数量，用来判断测试有没有留下进程。"""
+    return _sleep_count()
