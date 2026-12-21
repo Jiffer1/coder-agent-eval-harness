@@ -140,6 +140,7 @@ def find_python(version: str) -> Path: ...
 
 - **位置**：`<缓存根>/venv/<Python 版本>-<哈希前 12 位>`。缓存根沿用 `tasks` 模块的 `cache_root()`，`TRACKDAY_CACHE_DIR` 同样生效。哈希的输入是基础解释器的路径、它的实际版本、档位里的 `python` 和 `deps`。
 - **建立过程**：`<解释器> -I -m venv <目录>`，然后 `<venv 的 python> -I -m pip install <deps>`，最后写一个 `ready.json`，记录基础解释器、实际版本和每个依赖装上的版本。只有 `ready.json` 存在的 venv 才会被复用，半成品不算。
+- **改名之后要修正路径**：把可执行目录下各文件里写死的临时路径换成正式路径。pip 生成的启动器和 activate 脚本里记着安装时 `python.exe` 的绝对路径，不换的话一运行就失败，而且什么都不打印。
 - **并发**：先在临时目录里建，成功后改名。改名时发现别人已经建好了，就用别人的，把自己的临时目录删掉。
 - **失败**：把 pip 输出的末尾放进 `EnvironmentError`，然后换下一个候选解释器再试。所有候选都失败才报错。
 - **PATH**：子进程的 PATH 最前面是 venv 的可执行目录。Windows 上在 venv 的 `Scripts` 里另外放一份 `python3.exe`，让脚本里的 `python3` 落到 venv 上，而不是落到商店的占位程序上。
