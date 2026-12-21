@@ -209,15 +209,15 @@ def test_the_cache_key_ignores_case_in_the_interpreter_path(make_profile):
     assert py._cache_key(make_profile(), INFO) == py._cache_key(make_profile(), lower)
 
 
-def test_dependencies_are_installed_and_recorded(
-    tmp_path, offline_pip, make_profile, base_interpreter
-):
-    venv = py.ensure_venv(make_profile(deps=("tinydemo",)), base_interpreter, cache_dir=tmp_path)
+def test_dependencies_are_installed_and_recorded(demo_venv):
+    # 这个 venv 是用现场打包的 wheel 离线装出来的，整个会话只建一次
+    venv = demo_venv.venv
 
     assert venv.packages == {"tinydemo": "1.0"}
     pytest_exe = venv.bin_dir / ("pytest.exe" if sys.platform == "win32" else "pytest")
     assert pytest_exe.is_file()
     assert venv.path.name.startswith("py3.")
+    assert venv.path.parent == demo_venv.cache / "venv"
 
 
 @pytest.mark.skipif(sys.platform != "win32", reason="python3.exe 是 Windows 上才需要补的")

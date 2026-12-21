@@ -5,7 +5,7 @@
 
 import os
 import shutil
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 from trackday.environment.contract import (
@@ -13,7 +13,9 @@ from trackday.environment.contract import (
     EnvironmentError,
     EnvironmentInfo,
     EnvPath,
+    ExecResult,
 )
+from trackday.environment.process import Tree, run_process
 from trackday.environment.python import Venv, ensure_venv, find_python
 from trackday.environment.rewrite import PathMap, check_trial_dir
 from trackday.environment.shell import find_shell
@@ -47,6 +49,7 @@ class LocalEnvironment:
         self._venv: Venv | None = None
         self._shell: Path | None = None
         self._info: EnvironmentInfo | None = None
+        self._trees: list[Tree] = []
 
     @property
     def info(self) -> EnvironmentInfo:
@@ -84,6 +87,11 @@ class LocalEnvironment:
         self._state = _STARTED
 
     def stop(self) -> None:
+        if self._state == _STOPPED:
+            return
+        for tree in self._trees:
+            tree.kill()
+        self._trees.clear()
         self._state = _STOPPED
 
     def upload_dir(self, host_dir: Path, env_path: EnvPath) -> None:
@@ -100,6 +108,58 @@ class LocalEnvironment:
     def localize(self, text: str) -> str:
         self._require_started()
         return self._paths.rewrite(text)
+
+    def exec(
+        self,
+        argv: Sequence[str],
+        *,
+        cwd: EnvPath,
+        timeout: float,
+        env: Mapping[str, str] | None = None,
+        stdin: str | None = None,
+        stdout: Path | None = None,
+        stderr: Path | None = None,
+    ) -> ExecResult:
+        self._require_started()
+        working_dir = self._paths.host_path(cwd)
+        if not working_dir.is_dir():
+            raise EnvironmentError("环境里没有这个工作目录", field=cwd)
+        result, tree = run_process(
+            argv,
+            cwd=working_dir,
+            env=self._child_environment(env),
+            stdin=stdin,
+            stdout=stdout,
+            stderr=stderr,
+            timeout=timeout,
+        )
+        if tree is not None:
+            # 留到 stop() 再终止：agent 起的后台服务在判定阶段还要用
+            self._trees.append(tree)
+        return result
+
+    def run_script(
+        self,
+        script: EnvPath,
+        *,
+        timeout: float,
+        env: Mapping[str, str] | None = None,
+        stdout: Path | None = None,
+        stderr: Path | None = None,
+    ) -> ExecResult:
+        self._require_started()
+        script_path = self._paths.host_path(script)
+        if not script_path.is_file():
+            raise EnvironmentError("环境里没有这个脚本", field=script)
+        # 工作目录取档位的 workspace_path，对应镜像里的 WORKDIR
+        return self.exec(
+            [str(self._shell), "--noprofile", "--norc", script_path.as_posix()],
+            cwd=EnvPath(self._profile.workspace_path),
+            timeout=timeout,
+            env=env,
+            stdout=stdout,
+            stderr=stderr,
+        )
 
     def _prepare_trial_dir(self) -> None:
         if self._root.exists() and not self._root.is_dir():

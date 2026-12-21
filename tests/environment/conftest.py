@@ -10,6 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from pytest import MonkeyPatch
 
 from trackday.environment import EnvironmentError, find_shell
 from trackday.environment import python as py
@@ -91,6 +92,34 @@ def offline_pip(fake_wheel_dir, monkeypatch) -> Path:
     monkeypatch.setenv("PIP_NO_INDEX", "1")
     monkeypatch.setenv("PIP_FIND_LINKS", str(fake_wheel_dir))
     return fake_wheel_dir
+
+
+@pytest.fixture(scope="session")
+def demo_venv(tmp_path_factory, fake_wheel_dir):
+    """整个会话只建一次的 venv，里面装了现场打包的 tinydemo（带一个假的 pytest）。"""
+    cache = tmp_path_factory.mktemp("venv-cache-demo")
+    profile = _make_profile(deps=(FAKE_PACKAGE,))
+    interpreter = running_base_interpreter()
+    with MonkeyPatch.context() as patch:
+        patch.setenv("PIP_NO_INDEX", "1")
+        patch.setenv("PIP_FIND_LINKS", str(fake_wheel_dir))
+        venv = py.ensure_venv(profile, interpreter, cache_dir=cache)
+    return SimpleNamespace(venv=venv, cache=cache, profile=profile)
+
+
+@pytest.fixture
+def wait_for_sleep(sleep_count):
+    """等系统里 sleep 的数量变成指定的值，返回最后的数量。查询本身有延迟，所以要等。"""
+
+    def wait(expected: int, seconds: float = 5.0) -> int:
+        deadline = time.perf_counter() + seconds
+        count = sleep_count()
+        while count != expected and time.perf_counter() < deadline:
+            time.sleep(0.1)
+            count = sleep_count()
+        return count
+
+    return wait
 
 
 @pytest.fixture(scope="session")

@@ -24,16 +24,6 @@ def run(argv, tmp_path, **overrides):
     return process.run_process(argv, **options)
 
 
-def settled(sleep_count, expected: int, seconds: float = 5.0) -> int:
-    """等系统里 sleep 的数量稳定下来，返回最后的数量。查询本身有延迟，所以要等。"""
-    deadline = time.perf_counter() + seconds
-    count = sleep_count()
-    while count != expected and time.perf_counter() < deadline:
-        time.sleep(0.1)
-        count = sleep_count()
-    return count
-
-
 def test_exit_code_and_output_are_reported(shell, tmp_path):
     result, tree = run([str(shell), "-c", "echo hi; echo err >&2; exit 3"], tmp_path)
 
@@ -81,7 +71,7 @@ def test_output_that_is_not_utf8_becomes_replacement_characters(shell, tmp_path)
     assert result.stdout == "\ufffd\ufffd"
 
 
-def test_timeout_kills_the_whole_tree(shell, tmp_path, sleep_count, sleep_baseline):
+def test_timeout_kills_the_whole_tree(shell, tmp_path, wait_for_sleep, sleep_baseline):
     started = time.perf_counter()
 
     result, tree = run([str(shell), "-c", TREE_SCRIPT], tmp_path, timeout=1)
@@ -91,22 +81,22 @@ def test_timeout_kills_the_whole_tree(shell, tmp_path, sleep_count, sleep_baseli
     assert result.returncode is None
     assert "before" in result.stdout
     assert tree is None
-    assert settled(sleep_count, sleep_baseline) == sleep_baseline
+    assert wait_for_sleep(sleep_baseline) == sleep_baseline
 
 
 def test_a_tree_that_outlives_the_command_can_be_killed_later(
-    shell, tmp_path, sleep_count, sleep_baseline
+    shell, tmp_path, wait_for_sleep, sleep_baseline
 ):
     result, tree = run([str(shell), "-c", "sleep 60 & exit 0"], tmp_path)
 
     assert result.returncode == 0
     assert tree is not None
-    assert settled(sleep_count, sleep_baseline + 1) == sleep_baseline + 1
+    assert wait_for_sleep(sleep_baseline + 1) == sleep_baseline + 1
 
     tree.kill()
     tree.kill()  # 可以重复调用
 
-    assert settled(sleep_count, sleep_baseline) == sleep_baseline
+    assert wait_for_sleep(sleep_baseline) == sleep_baseline
 
 
 def test_a_missing_working_directory_is_an_error(tmp_path):

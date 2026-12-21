@@ -9,6 +9,9 @@ import pytest
 
 from trackday.tasks import LocalProfile
 
+# 夹具目录里放着题目自带的测试文件。它们是被测数据，不是我们的测试，不能被 pytest 收集。
+collect_ignore = ["fixtures"]
+
 # 与开发机的 git 配置隔离，测试结果不随机器变化。
 _ISOLATED_GIT = {
     "GIT_CONFIG_GLOBAL": "/dev/null",
