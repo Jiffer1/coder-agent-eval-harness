@@ -3,11 +3,25 @@
 Source spec: `spec/SPEC-verify.md`
 Source plan: `tasks/plan-verify.md`
 
-状态：已批准（2026-12-22）。写于 2026-12-22。
+状态：已批准（2026-12-22）。写于 2026-12-22。7 个任务已全部实现，检查点 1 到 3 通过。
 
 ## 进度与实现记录
 
-（实现时更新。）
+更新于 2026-12-22。
+
+**进度**：Task 1 到 7 完成，检查点 1 到 3 通过。spec 的 11 条成功标准全部通过，证据见文末的核对表。测试：不联网的 287 个通过、5 个跳过（跳过的原因和 environment 模块相同），联网的 14 个通过；ruff 的检查与格式检查通过。不联网的测试整个跑一遍约 49 秒，联网的约 70 秒。在全新的克隆和全新的 venv 里，不联网的测试结果相同，ruff 同样通过。
+
+**提交**（分支 `verify-module`）：`e9566c1`（Task 1）、`75162e8`（Task 2）、`c10adbc`（Task 3）、`7919d02`（Task 4）、`cb9326a`（Task 5）、`d908e5f`（Task 6）。
+
+**实现中发现、与下文写法不同的地方**：
+
+- Task 1：`tests/tasks/test_validate.py` 里「带档位时不支持的题是 error」原来只测 `multi-step` 一种，现在对 `UNSUPPORTED` 表里的每一种都测。`tests/tasks` 的测试从 106 个变成 114 个。
+- Task 2：`VerifierFailure` 用的是 `enum.StrEnum`，不是 spec 里写的 `str, Enum`。两者行为相同（值是字符串，`failure.value` 是 `"timeout"` 这些），ruff 的规则 UP042 要求用前者。
+- Task 3：夹具上移的范围比计划多两样，见上面「与 spec、计划的出入」第 1 条。`tests/environment/` 下的测试文件一行没改。
+- Task 4：假环境不记录 `localize` 的调用，只记录有副作用的操作（`exec`、`upload_dir`、`download_dir`），这样「调用的顺序」断言的就是这四个操作。
+- Task 5：6 个用例第一次跑就全过，因为测的是 Task 4 已经做出来的行为。为了确认这些测试不是摆设，做了一次变异检查：把清除那一步换成空操作，「旧 reward 文件」那条测试立刻变红，读到了预先写好的 `reward.json`、得 1.0；还原之后通过。
+- Task 6：文件名是 `tests/verify/test_network_real_task_verify.py`，比清单里写的多一个 `_verify`。pytest 在不带 `__init__.py` 的目录下要求测试文件名唯一，environment 里已经有同名的文件，重名会让不联网的测试也收集失败。三道题一次判定 0.62 到 0.82 秒。
+- Task 7：联网测试全量跑的时候，第一次有 3 个失败，用时 242 秒（平时约 70 秒）。那一次只留了最后一行输出，失败的名字没有抓到。紧接着重跑两次，都是 14 个全过、约 70 秒。判断是网络变慢造成的偶发失败，不是代码问题，但没有证据能排除别的可能。verify 的 3 个联网测试此前单独跑过三次，每次都通过。
 
 ## 约定
 
@@ -315,18 +329,18 @@ python -m ruff check . && python -m ruff format --check .
 
 ## 成功标准核对表
 
-spec 的 11 条成功标准，实现时逐条填上结果和证据。
+spec 的 11 条成功标准，2026-12-22 逐条核对的结果。没有写文件名的测试都在 `tests/verify/test_verifier.py`。
 
 | # | spec 的成功标准 | 由谁验证 | 结果 |
 |---|---|---|---|
-| 1 | 未解的合成题：reward 0.0，不是故障 | Task 4 | 待验证 |
-| 2 | 套用答案后：`{"reward": 1.0}`，通过，输出落盘 | Task 4 | 待验证 |
-| 3 | 预先放好的旧 reward 被清掉，结果是没有 reward 文件 | Task 5 | 待验证 |
-| 4 | 超时的脚本：10 秒内返回，没有残留的 `sleep` | Task 5 | 待验证 |
-| 5 | 读数的各种取值：空文件、坏值、正常值、多维 | Task 2、Task 5 | 待验证 |
-| 6 | 两个文件都在时读 `reward.json` | Task 2、Task 5 | 待验证 |
-| 7 | 脚本以 3 退出但写了 1：通过，`returncode == 3` | Task 5 | 待验证 |
-| 8 | `tests` 只在调用 `verify` 之后出现 | Task 4 | 待验证 |
-| 9 | 不支持的题抛 `VerifierError`，不碰环境 | Task 4 | 待验证 |
-| 10 | 真题先 0 后 1，一次不超过 5 秒 | Task 6 | 待验证 |
-| 11 | 不联网的测试与 ruff 全绿 | 每个任务、Task 7 | 待验证 |
+| 1 | 未解的合成题：reward 0.0，不是故障 | Task 4 | 通过。`test_an_unsolved_task_fails_with_a_real_zero`：0.0，不通过，`failure` 是 `None` |
+| 2 | 套用答案后：`{"reward": 1.0}`，通过，输出落盘 | Task 4 | 通过。`test_a_solved_task_passes`、`test_the_test_output_and_the_reward_file_are_kept_as_written`。仓库外的脚本手动调用：`verifier_dir` 里有 `reward.txt` 和 `test-stdout.txt` |
+| 3 | 预先放好的旧 reward 被清掉，结果是没有 reward 文件 | Task 5 | 通过。`test_a_stale_reward_file_written_beforehand_is_removed`；变异检查见上面的实现记录 |
+| 4 | 超时的脚本：10 秒内返回，没有残留的 `sleep` | Task 5 | 通过。`test_a_timed_out_test_script_leaves_no_process_behind`。单独跑这条测试，跑前跑后系统里 `sleep` 都是 0 个 |
+| 5 | 读数的各种取值：空文件、坏值、正常值、多维 | Task 2、Task 5 | 通过。`tests/verify/test_reward.py` 的 34 个用例覆盖了清单里列的每一个取值；`test_an_empty_or_unreadable_reward_file_through_the_whole_flow` 走完整流程 |
+| 6 | 两个文件都在时读 `reward.json` | Task 2、Task 5 | 通过。`test_reward_json_wins_when_both_files_exist`、`test_reward_json_wins_when_the_script_writes_both_files` |
+| 7 | 脚本以 3 退出但写了 1：通过，`returncode == 3` | Task 5 | 通过。`test_the_exit_code_of_the_test_script_is_recorded_but_ignored` |
+| 8 | `tests` 只在调用 `verify` 之后出现 | Task 4 | 通过。`test_hidden_tests_appear_only_when_verifying` |
+| 9 | 不支持的题抛 `VerifierError`，不碰环境 | Task 4 | 通过。`test_an_unsupported_task_is_refused_before_touching_the_environment`：假环境的调用记录是空的 |
+| 10 | 真题先 0 后 1，一次不超过 5 秒 | Task 6 | 通过。三道题各自先 0.0 后 1.0，一次判定 0.62 到 0.82 秒 |
+| 11 | 不联网的测试与 ruff 全绿 | 每个任务、Task 7 | 通过。不联网 287 个通过、5 个跳过；联网 14 个通过；ruff 83 个文件。全新克隆加全新 venv 里相同 |

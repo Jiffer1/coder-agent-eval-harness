@@ -4,7 +4,7 @@ Lightweight harness to evaluate coding agents, pure program verification, no bui
 
 把 coding agent 放到公开赛道上计时：用公开题集评测你自己的 agent，读数是 token、时长和通过数。
 
-> **开发中。** 目前完成了 `tasks` 模块（取题、看题、校验题目）和 `environment` 模块（在本机上为题目准备运行环境，目前只有库，还没有对应的命令）。运行 agent 与判定还没有实现，**现在还不能跑评测**。
+> **开发中。** 目前完成了 `tasks` 模块（取题、看题、校验题目）、`environment` 模块（在本机上为题目准备运行环境）和 `verify` 模块（跑题目自带的测试，读出 reward）。后两个目前只有库，还没有对应的命令。运行 agent 还没有实现，**现在还不能跑评测**。
 
 ## 特点
 
