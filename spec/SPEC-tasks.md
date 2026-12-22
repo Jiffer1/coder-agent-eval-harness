@@ -95,7 +95,7 @@ class LocalProfile:            # 来自档位，描述在本机上跑这类题�
 - `task.toml` 里不认识的字段一律忽略，保证 Harbor 以后加字段时不会弄坏我们。
 - 旧字段按 Harbor 的规则换算：`memory = '2G'` 记为 2048 MB。
 - `solution/solve.sh` 缺失不报错，`solution_script` 记为 `None`，因为空跑基线不需要它，但 oracle 基线需要。
-- `unsupported` 在以下情况非空，解析照常进行，只是标记出来：声明了 `[[steps]]`（多步任务）；`[verifier].environment_mode` 为 `separate` 或设置了 `[verifier].environment`（独立判定环境）；`environment.os` 为 `windows`；只有 `.bat` 脚本。
+- `unsupported` 在以下情况非空，解析照常进行，只是标记出来：声明了 `[[steps]]`（多步任务）；`[verifier].environment_mode` 为 `separate` 或设置了 `[verifier].environment`（独立判定环境）；`[verifier.env]` 非空（2026-12-22 随 `verify` 模块的 spec 加入：Harbor 会把这些变量传给判定脚本，本机模式没有实现）；`environment.os` 为 `windows`；只有 `.bat` 脚本。
 
 ## 档位
 
