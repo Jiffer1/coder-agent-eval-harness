@@ -4,8 +4,11 @@
 """
 
 from trackday.verify.reward import Verdict, VerifierFailure
+from trackday.verify.verifier import VerifierError, verify
 
 __all__ = [
     "Verdict",
+    "VerifierError",
     "VerifierFailure",
+    "verify",
 ]
