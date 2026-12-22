@@ -22,7 +22,7 @@ TEST_SCRIPT_NAME = "tests/test.sh"
 TEST_SCRIPT_NAMES = ("tests/test.sh", "tests/test.bat")
 SOLVE_SCRIPT_NAME = "solution/solve.sh"
 
-# Harbor 没写 verifier 超时时的默认值。
+# verifier 没写 timeout_sec 时的默认值，与 Harbor 的默认值相同。
 DEFAULT_VERIFIER_TIMEOUT_SEC = 600.0
 
 # 大小换算成 MB，与 Harbor 的规则一致，结果取整。
@@ -123,6 +123,9 @@ def _unsupported_reasons(
         verifier.get("environment_mode") == "separate" or "environment" in verifier
     ):
         reasons.append("需要独立的判定环境，本机模式不支持")
+    # Harbor 会把 [verifier.env] 里的变量传给判定脚本；本机模式没有实现这一步。
+    if isinstance(verifier, dict) and verifier.get("env"):
+        reasons.append("用到了 [verifier.env]，本机模式不支持")
     environment = config.get("environment")
     if isinstance(environment, dict) and str(environment.get("os", "")).lower() == "windows":
         reasons.append("目标系统是 Windows 容器，本机模式不支持")

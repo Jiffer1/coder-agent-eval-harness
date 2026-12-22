@@ -14,6 +14,7 @@ UNSUPPORTED = {
     "multi-step": "多步任务",
     "separate-verifier": "独立的判定环境",
     "separate-verifier-env": "独立的判定环境",
+    "verifier-env": "[verifier.env]",
     "windows-os": "Windows 容器",
     "bat-only": ".bat",
 }
@@ -26,9 +27,9 @@ def test_unsupported_task_parses_with_exactly_one_reason(name, keyword):
     assert keyword in task.unsupported[0]
 
 
-def test_the_four_reasons_are_distinct():
+def test_the_reasons_are_distinct():
     reasons = {parse_task(FIXTURES / name).unsupported[0] for name in UNSUPPORTED}
-    assert len(reasons) == 4
+    assert len(reasons) == 5
 
 
 def test_valid_task_has_no_problems():
@@ -51,11 +52,12 @@ def test_missing_solution_is_a_warning():
     assert "solve.sh" in problems[0].message
 
 
-def test_unsupported_task_with_profile_is_an_error(profile):
-    problems = validate_task_dir(FIXTURES / "multi-step", profile=profile)
+@pytest.mark.parametrize("name", sorted(UNSUPPORTED))
+def test_unsupported_task_with_profile_is_an_error(name, profile):
+    problems = validate_task_dir(FIXTURES / name, profile=profile)
     errors = [problem for problem in problems if problem.severity == "error"]
     assert errors
-    assert any("多步任务" in problem.message for problem in errors)
+    assert any(UNSUPPORTED[name] in problem.message for problem in errors)
 
 
 def test_profile_with_another_runtime_is_an_error(profile):

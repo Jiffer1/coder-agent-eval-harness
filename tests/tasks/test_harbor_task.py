@@ -96,6 +96,21 @@ def test_missing_profile_workspace_is_unsupported():
     assert parse_task(FIXTURES / "noworkspace").unsupported == ()
 
 
+def test_verifier_env_is_unsupported():
+    task = parse_task(FIXTURES / "verifier-env")
+    assert len(task.unsupported) == 1
+    assert "[verifier.env]" in task.unsupported[0]
+
+
+def test_an_empty_verifier_env_is_fine(tmp_path):
+    task_dir = tmp_path / "task"
+    shutil.copytree(FIXTURES / "add-one", task_dir)
+    (task_dir / "task.toml").write_text(
+        'version = "1.0"\n\n[verifier.env]\n', encoding="utf-8", newline="\n"
+    )
+    assert parse_task(task_dir, profile=make_profile()).unsupported == ()
+
+
 def test_workspace_symlink_escaping_the_task_is_rejected(tmp_path):
     task_dir = tmp_path / "task"
     shutil.copytree(FIXTURES / "schema-new", task_dir)
