@@ -1,8 +1,10 @@
 """verify 的五步流程：前提检查、清除旧的 reward 文件、上传 tests/、运行测试脚本、取回、读数。
 
-结果一律用真的本机环境测。调用的顺序、参数和前提检查用一个记录调用的假环境来测。
+结果一律用真的本机环境测，包括每一种「没有有效读数」的情况。
+调用的顺序、参数和前提检查用一个记录调用的假环境来测。
 """
 
+import time
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
 from pathlib import Path
@@ -16,7 +18,7 @@ from trackday.environment import (
     ExecResult,
 )
 from trackday.tasks import Task, parse_task
-from trackday.verify import Verdict, VerifierError, verify
+from trackday.verify import Verdict, VerifierError, VerifierFailure, verify
 
 SYNTHETIC_TASK = Path(__file__).resolve().parents[1] / "fixtures" / "local-task"
 NOOP_TEST_SH = "#!/bin/bash\nexit 0\n"
@@ -274,3 +276,120 @@ def test_environment_errors_pass_through(make_task, make_profile, tmp_path):
 
 def test_the_fake_environment_satisfies_the_contract():
     assert isinstance(RecordingEnvironment(), Environment)
+
+
+# ---- 真环境：没有有效读数的各种情况，每个用例只差一处 ----
+
+SLOW_TEST_SH = "#!/bin/bash\necho started\nsleep 60 &\nsleep 60 &\nwait\n"
+
+
+def failed(verdict: Verdict, failure: VerifierFailure) -> bool:
+    """没有有效读数时结果的共同形态。"""
+    assert verdict.failure is failure
+    assert verdict.rewards is None
+    assert verdict.reward is None
+    assert verdict.passed is False
+    return True
+
+
+def test_a_stale_reward_file_written_beforehand_is_removed(local_env, make_task, tmp_path):
+    task = make_task(tmp_path / "task", test_sh=NOOP_TEST_SH)  # 脚本什么都不写
+    logs = local_env.trial / "logs" / "verifier"
+    (logs / "reward.txt").write_bytes(b"1\n")
+    (logs / "reward.json").write_bytes(b'{"reward": 1}\n')
+    (logs / "agent-note.txt").write_bytes(b"left by the agent\n")
+
+    verdict = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "verifier")
+
+    assert failed(verdict, VerifierFailure.MISSING_REWARD)
+    for directory in (logs, tmp_path / "verifier"):
+        assert not (directory / "reward.txt").exists()
+        assert not (directory / "reward.json").exists()
+    # 只删两个 reward 文件，别的东西不动
+    assert (logs / "agent-note.txt").read_bytes() == b"left by the agent\n"
+
+
+def test_a_timed_out_test_script_leaves_no_process_behind(
+    local_env, make_task, tmp_path, wait_for_sleep, sleep_baseline
+):
+    task = make_task(tmp_path / "task", test_sh=SLOW_TEST_SH)
+    verifier_dir = tmp_path / "verifier"
+    started = time.perf_counter()
+
+    verdict = verify(
+        local_env.env, task, local_env.profile, verifier_dir=verifier_dir, timeout_sec=1
+    )
+
+    assert time.perf_counter() - started < 10
+    assert failed(verdict, VerifierFailure.TIMEOUT)
+    assert verdict.returncode is None
+    assert verdict.timeout_sec == 1
+    assert "超过 1 秒" in verdict.reason
+    # 超时之前已经写出的输出留着
+    assert "started" in (verifier_dir / "test-stdout.txt").read_text(encoding="utf-8")
+    assert wait_for_sleep(sleep_baseline) == sleep_baseline
+
+
+def test_the_exit_code_of_the_test_script_is_recorded_but_ignored(local_env, make_task, tmp_path):
+    task = make_task(
+        tmp_path / "task", test_sh="#!/bin/bash\necho 1 > /logs/verifier/reward.txt\nexit 3\n"
+    )
+
+    verdict = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "verifier")
+
+    assert verdict.rewards == {"reward": 1.0}
+    assert verdict.passed is True
+    assert verdict.failure is None
+    assert verdict.returncode == 3
+
+
+def test_reward_json_wins_when_the_script_writes_both_files(local_env, make_task, tmp_path):
+    task = make_task(
+        tmp_path / "task",
+        test_sh=(
+            "#!/bin/bash\n"
+            "echo 0 > /logs/verifier/reward.txt\n"
+            "echo '{\"reward\": 1}' > /logs/verifier/reward.json\n"
+        ),
+    )
+
+    verdict = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "verifier")
+
+    assert verdict.rewards == {"reward": 1.0}
+    assert verdict.passed is True
+    assert verdict.source == "reward.json"
+
+
+@pytest.mark.parametrize(
+    ("script", "failure"),
+    [
+        ("#!/bin/bash\n: > /logs/verifier/reward.txt\n", VerifierFailure.EMPTY_REWARD),
+        ("#!/bin/bash\necho abc > /logs/verifier/reward.txt\n", VerifierFailure.BAD_REWARD),
+    ],
+    ids=["empty", "not-a-number"],
+)
+def test_an_empty_or_unreadable_reward_file_through_the_whole_flow(
+    local_env, make_task, tmp_path, script, failure
+):
+    task = make_task(tmp_path / "task", test_sh=script)
+
+    verdict = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "verifier")
+
+    assert failed(verdict, failure)
+    assert "reward.txt" in verdict.reason
+
+
+def test_the_same_state_can_be_verified_twice(local_env, tmp_path):
+    task = synthetic_task(local_env.profile)
+    prepare(local_env.env, task)
+    solve(local_env.env)
+
+    first = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "out")
+    again = verify(local_env.env, task, local_env.profile, verifier_dir=tmp_path / "out")
+
+    assert first.rewards == again.rewards == {"reward": 1.0}
+    assert again.passed is True
+    assert sorted(path.name for path in (tmp_path / "out").iterdir()) == [
+        "reward.txt",
+        "test-stdout.txt",
+    ]
