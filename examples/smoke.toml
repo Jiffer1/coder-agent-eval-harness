@@ -1,0 +1,17 @@
+name = "smoke"
+description = "仓库自带的一道合成题，用于离线检查评测流程"
+
+[source]
+local = "../tests/fixtures/local-task"
+
+[select]
+count = 1
+
+[local]
+runtime = "python"
+python = "3.12"
+deps = []
+workspace_from = "environment/workspace"
+workspace_path = "/workspace"
+tests_path = "/tests"
+verifier_logs_path = "/logs/verifier"

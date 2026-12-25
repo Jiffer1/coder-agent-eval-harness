@@ -38,6 +38,12 @@ def register(subparsers: argparse._SubParsersAction) -> None:
     validate_parser = nested.add_parser("validate", help="校验题目目录")
     _add_tier_arguments(validate_parser, required=False)
     validate_parser.add_argument("path", type=Path, help="题目目录")
+    validate_parser.add_argument(
+        "--baselines",
+        type=Path,
+        metavar="DIR",
+        help="执行标准答案和空跑，保存记录到新目录；需指定档位",
+    )
     validate_parser.set_defaults(func=_validate)
 
 
@@ -121,6 +127,23 @@ def _show(args: argparse.Namespace) -> int:
 def _validate(args: argparse.Namespace) -> int:
     tier = _tier_from(args)
     problems = validate_task_dir(args.path, profile=tier.local if tier is not None else None)
+    if args.baselines and not any(p.severity == "error" for p in problems):
+        from trackday.tasks import parse_task
+        from trackday.trial import trial
+
+        if tier is None:
+            raise TierError("执行基准需要指定档位")
+        task = parse_task(args.path, profile=tier.local)
+        if args.baselines.resolve().is_relative_to(task.path.resolve()):
+            raise TierError("基准运行目录不能放在题目内")
+        args.baselines.mkdir(parents=True, exist_ok=False)
+        rows = [
+            trial(task, tier.local, name, args.baselines / name) for name in ("oracle", "empty")
+        ]
+        write_output(json.dumps(rows, indent=2) + "\n")
+        return int(
+            any(row["failure"] for row in rows) or not rows[0]["passed"] or rows[1]["passed"]
+        )
     if not problems:
         write_output(f"{args.path}: ok\n")
         return 0

@@ -9,6 +9,7 @@ import sys
 from collections.abc import Sequence
 from importlib import metadata
 
+from trackday.commands import register as register_evaluation
 from trackday.output import flush_output
 from trackday.tasks.cli import register as register_tasks
 from trackday.tasks.model import TrackdayError
@@ -30,6 +31,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--version", action="version", version=f"trackday {_version()}")
     subparsers = parser.add_subparsers(dest="command", metavar="<command>")
     register_tasks(subparsers)
+    register_evaluation(subparsers)
     parser.set_defaults(func=None)
     return parser
 
@@ -50,7 +52,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return 2
         try:
             return args.func(args)
-        except TrackdayError as exc:
+        except (TrackdayError, OSError) as exc:
             print(f"错误: {exc}", file=sys.stderr)
             return 1
     finally:

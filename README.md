@@ -4,7 +4,16 @@ Lightweight harness to evaluate coding agents, pure program verification, no bui
 
 把 coding agent 放到公开赛道上计时：用公开题集评测你自己的 agent，读数是 token、时长和通过数。
 
-> **开发中。** 目前完成了 `tasks` 模块（取题、看题、校验题目）、`environment` 模块（在本机上为题目准备运行环境）和 `verify` 模块（跑题目自带的测试，读出 reward）。后两个目前只有库，还没有对应的命令。运行 agent 还没有实现，**现在还不能跑评测**。
+命令行可以取题、运行本机 agent、用题目自带的测试读出 reward，并比较两次运行的成绩。
+
+单题执行入口是 `trackday.agent.run_agent`。传入 `"oracle"` 会执行题目的标准答案，传入 `"empty"` 会让工作区保持初始状态。接入其他本机命令时，用 `CommandAgent.load(path)` 读取 TOML 文件，例如：
+
+```toml
+name = "my-agent"
+argv = ["my-agent", "--read-stdin"]
+```
+
+把示例中的命令和参数换成实际工具支持的值。runner 在题目工作目录启动命令，通过标准输入交付题目说明。调用方可以指定超时和原始输出文件，再调用 `verify` 取得成绩。
 
 ## 特点
 
@@ -27,7 +36,32 @@ pip install -e ".[dev]"
 trackday --version
 ```
 
-## 列出题目
+## 运行第一批评测
+
+首次使用可以先跑仓库自带的一道合成题。输出目录选用仅含英文、数字和简单路径符号的位置。本机模式以当前用户权限执行代码，只使用你信任的题目脚本和 agent。
+
+```bash
+trackday doctor
+trackday agents
+trackday run --tier-file examples/smoke.toml --agent oracle --agent empty --workers 2 --out runs/smoke
+trackday report runs/smoke
+```
+
+预期 oracle 通过、empty 得 0 分。也可以用 `trackday tasks validate tests/fixtures/local-task --tier-file examples/smoke.toml --baselines runs/check` 单独验题。
+
+真实评测使用已安装并登录的 Claude Code：
+
+```bash
+trackday run --tier quick --agent claude --samples 1 --tokens 100000 --seconds 600 --out runs/quick
+trackday run --tier quick --agent claude --samples 1 --tokens 200000 --seconds 1200 --out runs/quick --resume
+trackday report runs/quick --compare runs/previous
+```
+
+预算按尝试累计，包含重试。设置预算时逐题结算，token 上限为软上限，单次调用可能超过剩余额度。通用文本 agent 缺少用量时只能使用时长预算。限流会暂停新任务，退避后最多重试两次。续跑校验题目和 agent 规格，复用已完成记录。自定义命令通过标准输入接收题目，在 TOML 中用 `parser = "claude"`、`"codex"` 或 `"text"` 选择输出格式，`[env_refs]` 表将子进程变量名映射到宿主机变量名。
+
+运行目录保存 `manifest.json`、每次尝试的 `trials/<序号>/<次数>/result.json`、agent 原始输出及判定文件。`results.jsonl` 和报告使用每项的最终结果，`status.json` 统计包括重试在内的总消耗。报告中 `total` 为记录数，`scored` 为通过率分母，基础设施、配置、预算和 API 故障单列。两次运行的差值按同名 agent 的通过率计算。
+
+## 查看 quick 档
 
 ```bash
 trackday tasks list --tier quick
