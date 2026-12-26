@@ -92,7 +92,7 @@ def trial(
                 verdict=asdict(verdict),
                 passed=verdict.passed,
                 reward=verdict.reward,
-                failure="verifier_error" if verdict.failure else None,
+                failure=verdict.failure.value if verdict.failure else None,
             )
         if seconds is not None and time.monotonic() - start >= seconds:
             record.update(failure="budget_exhausted", passed=False)

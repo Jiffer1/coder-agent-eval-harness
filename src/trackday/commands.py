@@ -78,6 +78,9 @@ def report(directory):
         with (directory / "results.jsonl").open(encoding="utf-8") as stream:
             for line in stream:
                 row = json.loads(line)
+                failure = row["failure"]
+                if failure == "verifier_error" and row.get("verdict"):
+                    failure = row["verdict"].get("failure") or failure
                 stats = agents.setdefault(
                     row["agent"],
                     dict(
@@ -92,7 +95,7 @@ def report(directory):
                 )
                 stats["total"] += 1
                 scored = bool(
-                    row["failure"]
+                    failure
                     not in {
                         "api_error",
                         "rate_limit",
@@ -107,8 +110,8 @@ def report(directory):
                 stats["known_tokens"] += row["tokens"] or 0
                 stats["missing_usage"] += int(row["tokens"] is None)
                 stats["duration_sec"] += row["duration_sec"]
-                if row["failure"]:
-                    stats["failures"][row["failure"]] += 1
+                if failure:
+                    stats["failures"][failure] += 1
     except (OSError, ValueError, KeyError, TypeError) as exc:
         raise TrackdayError("无法读取成绩", path=directory) from exc
     for stats in agents.values():

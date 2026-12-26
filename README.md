@@ -61,6 +61,8 @@ trackday report runs/quick --compare runs/previous
 
 运行目录保存 `manifest.json`、每次尝试的 `trials/<序号>/<次数>/result.json`、agent 原始输出及判定文件。`results.jsonl` 和报告使用每项的最终结果，`status.json` 统计包括重试在内的总消耗。报告中 `total` 为记录数，`scored` 为通过率分母，基础设施、配置、预算和 API 故障单列。两次运行的差值按同名 agent 的通过率计算。
 
+如果试验进程中断，续跑会保留它的目录，重做这一次尝试。预算模式下，缺少完整用量记录的尝试会占用当时分配的剩余额度；提高相应预算即可继续。状态文件将这部分保留额度与实测 token 和时长分别列出。
+
 ## 查看 quick 档
 
 ```bash

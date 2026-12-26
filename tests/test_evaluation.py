@@ -220,6 +220,34 @@ def test_timeout_budget_and_resume(tmp_path, monkeypatch):
     assert second["status"] == "complete"
 
 
+def test_interrupted_attempt_preserves_budget_and_can_resume(tmp_path, monkeypatch):
+    def interrupted(task, profile, agent, path, *, sample, seconds):
+        path.mkdir(parents=True)
+        raise KeyboardInterrupt
+
+    jobs = [(None, "agent", 1)]
+    monkeypatch.setattr("trackday.run.trial", interrupted)
+    with pytest.raises(KeyboardInterrupt):
+        _schedule(tmp_path, jobs, None, 2, 10, 20, 1, 0)
+    stopped = _schedule(tmp_path, jobs, None, 2, 10, 20, 1, 0)
+    assert stopped["status"] == "budget_exhausted"
+    assert stopped["reserved_tokens_without_usage"] == 10
+    assert stopped["reserved_seconds_without_usage"] == 20
+
+    def finish(task, profile, agent, path, *, sample, seconds):
+        assert seconds == 5
+        path.mkdir(parents=True)
+        row = dict(tokens=2, duration_sec=1, failure=None)
+        save_json(path / "result.json", row)
+        return row
+
+    monkeypatch.setattr("trackday.run.trial", finish)
+    state = _schedule(tmp_path, jobs, None, 2, 15, 25, 1, 0)
+    assert state["completed"] == 1
+    assert state["known_tokens"] == 2
+    assert state["usage_incomplete"] is True
+
+
 def test_report_excludes_verifier_errors_from_scored(tmp_path):
     rows = []
     rows.append(dict(agent="a", passed=True, failure=None, tokens=10, duration_sec=1))
@@ -244,3 +272,22 @@ def test_report_does_not_count_infrastructure_pass(tmp_path):
     assert stats["total"] == 1
     assert stats["passed"] == stats["scored"] == 0
     assert stats["pass_rate"] is None
+
+
+def test_invalid_reward_counts_as_failed_in_current_and_legacy_records(tmp_path):
+    rows = [
+        dict(agent="a", passed=False, tokens=0, duration_sec=1, failure="missing_reward"),
+        dict(
+            agent="a",
+            passed=False,
+            tokens=0,
+            duration_sec=1,
+            failure="verifier_error",
+            verdict={"failure": "bad_reward"},
+        ),
+        dict(agent="a", passed=False, tokens=0, duration_sec=1, failure=None, reward=0),
+    ]
+    (tmp_path / "results.jsonl").write_text("\n".join(map(json.dumps, rows)), encoding="utf8")
+    stats = report(tmp_path)["a"]
+    assert stats["scored"] == 3
+    assert stats["failures"] == {"missing_reward": 1, "bad_reward": 1}

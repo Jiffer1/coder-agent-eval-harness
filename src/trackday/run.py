@@ -16,6 +16,8 @@ from trackday.errors import TrackdayError
 from trackday.tasks import LocalSource, Task, Tier
 from trackday.trial import save_json, trial
 
+RETRYABLE = {"rate_limit", "api_error", "environment_error"}
+
 
 @contextmanager
 def _lock(directory):
@@ -125,24 +127,37 @@ def _schedule(root, jobs, profile, workers, tokens, seconds, retries, backoff):
     pending = deque()
     spent = 0
     used_seconds = 0.0
+    reserved_seconds = 0.0
     unknown = False
+    unmetered_tokens = False
+    token_debit = 0
+    reservations = root / "reservations"
+    reservations.mkdir(exist_ok=True)
     for index in range(len(jobs)):
         base = root / "trials" / str(index)
         previous = sorted(base.iterdir(), key=lambda p: int(p.name)) if base.exists() else []
         attempts[index] = max((int(p.name) for p in previous), default=0)
         for attempt in previous:
+            allocation_path = reservations / f"{index}-{attempt.name}.json"
+            allocation = _read(allocation_path) if allocation_path.exists() else {}
             if (attempt / "result.json").exists():
                 row = _read(attempt / "result.json")
                 spent += row["tokens"] or 0
                 used_seconds += row["duration_sec"]
                 unknown |= row["tokens"] is None
+                if row["tokens"] is None:
+                    unmetered_tokens |= allocation.get("tokens") is None
+                    token_debit += allocation.get("tokens") or 0
                 if row["failure"] == "budget_exhausted":
                     continue
-                if row["failure"] != "rate_limit" or int(attempt.name) > retries:
+                if row["failure"] not in RETRYABLE or int(attempt.name) > retries:
                     done[index] = row
             else:
                 unknown = True
-                if seconds is not None:
+                token_debit += allocation.get("tokens") or 0
+                unmetered_tokens |= allocation.get("tokens") is None
+                reserved_seconds += allocation.get("seconds") or 0
+                if seconds is not None and allocation.get("seconds") is None:
                     raise TrackdayError("中断的尝试缺少耗时记录，无法核算时长预算", path=attempt)
         if index not in done:
             pending.append(index)
@@ -153,10 +168,10 @@ def _schedule(root, jobs, profile, workers, tokens, seconds, retries, backoff):
     with ThreadPoolExecutor(max_workers=capacity) as pool:
         active = {}
         while pending or active:
-            remaining = None if seconds is None else seconds - used_seconds
+            remaining = None if seconds is None else seconds - used_seconds - reserved_seconds
             exhausted = (
                 tokens is not None
-                and (unknown or spent >= tokens)
+                and (unmetered_tokens or spent + token_debit >= tokens)
                 or remaining is not None
                 and remaining <= 0
             )
@@ -170,22 +185,31 @@ def _schedule(root, jobs, profile, workers, tokens, seconds, retries, backoff):
                 task, agent, sample = jobs[index]
                 attempts[index] += 1
                 path = root / "trials" / str(index) / str(attempts[index])
+                allowance = None if tokens is None else tokens - spent - token_debit
+                save_json(
+                    reservations / f"{index}-{attempts[index]}.json",
+                    dict(tokens=allowance, seconds=remaining),
+                )
                 future = pool.submit(
                     trial, task, profile, agent, path, sample=sample, seconds=remaining
                 )
-                active[future] = index
+                active[future] = index, allowance
             if not active:
                 status = "budget_exhausted"
                 break
             finished, _ = wait(active, return_when=FIRST_COMPLETED)
             for future in finished:
-                index = active.pop(future)
+                index, allowance = active.pop(future)
                 row = future.result()
                 spent += row["tokens"] or 0
                 used_seconds += row["duration_sec"]
                 unknown |= row["tokens"] is None
-                if row["failure"] == "rate_limit" and attempts[index] <= retries:
-                    pause_until = time.monotonic() + backoff * 2 ** (attempts[index] - 1)
+                if row["tokens"] is None:
+                    unmetered_tokens |= allowance is None
+                    token_debit += allowance or 0
+                if row["failure"] in RETRYABLE and attempts[index] <= retries:
+                    if row["failure"] == "rate_limit":
+                        pause_until = time.monotonic() + backoff * 2 ** (attempts[index] - 1)
                     pending.appendleft(index)
                 else:
                     done[index] = row
@@ -202,6 +226,8 @@ def _schedule(root, jobs, profile, workers, tokens, seconds, retries, backoff):
         completed=len(done),
         planned=len(jobs),
         known_tokens=spent,
+        reserved_tokens_without_usage=token_debit,
+        reserved_seconds_without_usage=reserved_seconds,
         usage_incomplete=unknown,
         duration_sec=used_seconds,
     )
